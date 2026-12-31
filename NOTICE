@@ -1,0 +1,12 @@
+julia-wasm
+
+Julia is free software distributed under the MIT License (https://julialang.org/license/).
+WebAssembly profiles are built with selectable backends and trim levels:
+  - Compact WasmGC: JuliaWASM/WasmCodegen.jl & GroupTherapyOrg/WasmTarget.jl (MIT)
+  - Full C Runtime: SimonDanisch/Whisk.jl wasm64 + JSPI (MIT)
+  - Legacy Runtime: Keno/julia-wasm historical wasm32 Emscripten adapter (MIT)
+  - Binaryen wasm-opt (Apache-2.0)
+
+Exact Julia versions, backend identifiers, trim levels, ABI hashes, licenses,
+and SHA-256 digests are recorded in package/julia-lock.json, package/catalog.json,
+and runtime-assets.json inside every release archive.

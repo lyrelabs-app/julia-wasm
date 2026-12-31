@@ -1,0 +1,295 @@
+name: Build, Verify & Deploy julia-wasm
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      build_profiles:
+        description: 'Comma-separated backend:julia:trim[:opt] matrix specs'
+        default: 'wasmgc:1.13.6:safe:Oz,whisk:1.13.4:full-compiler:O2,legacy-keno:1.3.0-wasm:no:O2'
+      bundled_packages:
+        description: 'Optional space-separated Julia packages pre-baked into Whisk images'
+        default: ''
+      default_pkg_server:
+        description: 'Optional default variable package server URL'
+        default: ''
+      whisk_build_substrate:
+        description: 'Rebuild Whisk C runtime substrate from source for non-prebuilt Julia versions (1 or 0)'
+        default: '0'
+      legacy_mirror_url:
+        description: 'Mirror URL for historical Keno/julia-wasm assets'
+        default: 'https://keno.github.io/julia-wasm-build'
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: 'julia-wasm-pages'
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.resolve.outputs.matrix }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Unit test build, asset & variable server scripts
+        run: python3 -m unittest discover -s tests -p "test_*.py" -v
+
+      - name: Resolve multi-backend build matrix
+        id: resolve
+        env:
+          BUILD_PROFILES: ${{ github.event.inputs.build_profiles || 'wasmgc:1.13.6:safe:Oz,whisk:1.13.4:full-compiler:O2,legacy-keno:1.3.0-wasm:no:O2' }}
+          BUNDLED_PACKAGES: ${{ github.event.inputs.bundled_packages || '' }}
+          DEFAULT_PKG_SERVER: ${{ github.event.inputs.default_pkg_server || '' }}
+          WHISK_BUILD_SUBSTRATE: ${{ github.event.inputs.whisk_build_substrate || '0' }}
+        run: |
+          mkdir -p build-work
+          SUBSTRATE_FLAG=""
+          if [[ "$WHISK_BUILD_SUBSTRATE" == "1" ]]; then
+            SUBSTRATE_FLAG="--whisk-build-substrate"
+          fi
+          python3 scripts/resolve-packages.py \
+            --profiles "$BUILD_PROFILES" \
+            --bundled-packages "$BUNDLED_PACKAGES" \
+            --default-pkg-server "$DEFAULT_PKG_SERVER" \
+            $SUBSTRATE_FLAG \
+            --out-json build-work/resolved-packages.json \
+            --github-matrix build-work/github-matrix.json
+          echo "matrix=$(tr -d '\n' < build-work/github-matrix.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload resolved matrix
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-matrix
+          path: build-work/resolved-packages.json
+          retention-days: 1
+
+  build-profile:
+    needs: plan
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Julia ${{ matrix.juliaVersion }}
+        if: ${{ matrix.needsJulia }}
+        uses: julia-actions/setup-julia@v3
+        with:
+          version: ${{ matrix.juliaVersion }}
+
+      - name: Cache Binaryen (wasm-opt)
+        if: ${{ matrix.needsBinaryen }}
+        uses: actions/cache@v6
+        with:
+          path: build-work/binaryen
+          key: julia-wasm-binaryen-${{ runner.os }}-121
+
+      - name: Install Binaryen (wasm-opt)
+        if: ${{ matrix.needsBinaryen }}
+        run: |
+          if [[ ! -x "build-work/binaryen/bin/wasm-opt" ]]; then
+            mkdir -p build-work/binaryen
+            curl -fsSL "https://github.com/WebAssembly/binaryen/releases/download/version_121/binaryen-version_121-x86_64-linux.tar.gz" \
+              | tar -xz -C build-work/binaryen --strip-components=1
+          fi
+          echo "$(pwd)/build-work/binaryen/bin" >> "$GITHUB_PATH"
+
+      - name: Cache Julia depot & backend environment (${{ matrix.id }})
+        if: ${{ matrix.needsJulia }}
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.julia/packages
+            ~/.julia/artifacts
+            ~/.julia/compiled
+            build-work/envs
+          key: julia-wasm-tools-${{ runner.os }}-${{ matrix.backend }}-${{ matrix.juliaVersion }}-${{ matrix.trim }}-${{ hashFiles('Project.toml', 'recipes/**', 'content/**') }}
+          restore-keys: |
+            julia-wasm-tools-${{ runner.os }}-${{ matrix.backend }}-${{ matrix.juliaVersion }}-
+            julia-wasm-tools-${{ runner.os }}-${{ matrix.backend }}-
+
+      - name: Run native Julia differential oracle on content/
+        if: ${{ matrix.needsJulia }}
+        run: julia --project=. tests/test_julia_examples.jl
+
+      - name: Build profile ${{ matrix.spec }}
+        env:
+          BUNDLED_PACKAGES: ${{ github.event.inputs.bundled_packages || '' }}
+          WHISK_BUILD_SUBSTRATE: ${{ github.event.inputs.whisk_build_substrate || '0' }}
+          LEGACY_MIRROR_URL: ${{ github.event.inputs.legacy_mirror_url || 'https://keno.github.io/julia-wasm-build' }}
+        run: |
+          bash scripts/build-single-profile.sh \
+            "${{ matrix.backend }}" \
+            "${{ matrix.juliaVersion }}" \
+            "${{ matrix.trim }}" \
+            "${{ matrix.optimize }}" \
+            "${{ matrix.abiHash }}" \
+            "build-work/staged-profiles/${{ matrix.id }}"
+
+      - name: Upload built profile artifact (${{ matrix.id }})
+        uses: actions/upload-artifact@v7
+        with:
+          name: profile-${{ matrix.id }}
+          path: build-work/staged-profiles/${{ matrix.id }}
+          retention-days: 1
+
+  build-and-verify:
+    needs: [plan, build-profile]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Download resolved matrix
+        uses: actions/download-artifact@v8
+        with:
+          name: build-matrix
+          path: build-work
+
+      - name: Download all parallel profile artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: profile-*
+          path: build-work/raw-profiles
+          merge-multiple: false
+
+      - name: Normalize staged profile directories
+        run: |
+          mkdir -p build-work/staged-profiles
+          for dir in build-work/raw-profiles/profile-*; do
+            [[ -d "$dir" ]] || continue
+            pid="$(basename "$dir" | sed 's/^profile-//')"
+            mv "$dir" "build-work/staged-profiles/$pid"
+          done
+
+      - name: Pack standalone verified WASM bundle & GitHub Pages site
+        run: |
+          python3 scripts/pack-assets.py \
+            --stage-dir build-work/staged-profiles \
+            --matrix-json build-work/resolved-packages.json \
+            --out-dir dist-wasm
+          bash scripts/stage-pages.sh dist-wasm dist-pages
+
+      - name: Stage 1 Verification — SHA-256, catalog & WasmGC in Node.js
+        run: node --experimental-wasm-exnref scripts/verify-node.mjs dist-wasm
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: julia-wasm-playwright-${{ runner.os }}-${{ hashFiles('package.json') }}
+
+      - name: Install Playwright Chromium
+        run: |
+          npm install
+          npx playwright install --with-deps chromium
+
+      - name: Stage 2 Verification — Headless Chromium examples, REPL & variable package server smoke test
+        run: node tests/browser-smoke.mjs dist-pages test-artifacts
+
+      - name: Package release archive & SHA256SUMS
+        run: |
+          tar -czf julia-wasm-assets.tar.gz -C dist-wasm .
+          sha256sum julia-wasm-assets.tar.gz > SHA256SUMS
+          sha256sum -c SHA256SUMS
+
+      - name: Upload browser smoke screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-smoke-screenshots
+          path: test-artifacts/
+          if-no-files-found: ignore
+
+      - name: Upload standalone WASM bundle artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: julia-wasm-assets
+          path: |
+            julia-wasm-assets.tar.gz
+            SHA256SUMS
+            dist-wasm/runtime-assets.json
+            dist-wasm/package/julia-lock.json
+            dist-wasm/package/catalog.json
+
+      - name: Upload GitHub Pages artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: ./dist-pages
+
+      - name: Resolve release version
+        id: release
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+        run: |
+          python3 - <<'PYTHON'
+          import json, os, re
+          from pathlib import Path
+
+          manifest = json.loads(Path("dist-wasm/runtime-assets.json").read_text())
+          lock = json.loads(Path("dist-wasm/package/julia-lock.json").read_text())
+          version = manifest["juliaVersion"]
+          bundle = manifest["version"]
+          if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+(?:[-.][A-Za-z0-9]+)*", version):
+              raise SystemExit(f"Invalid Julia version: {version!r}")
+          if lock["info"]["julia"] != version or lock["info"]["wasmBundleVersion"] != bundle:
+              raise SystemExit("Julia release metadata does not match julia-lock.json")
+          ref = os.environ["GITHUB_REF"]
+          run = os.environ["GITHUB_RUN_ID"]
+          attempt = os.environ["GITHUB_RUN_ATTEMPT"]
+          tag = ref.removeprefix("refs/tags/") if ref.startswith("refs/tags/v") else f"julia-{bundle}-{run}-{attempt}"
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              print(f"tag={tag}", file=output)
+              print(f"name=Julia {version} WASM ({bundle}, build {run}.{attempt})", file=output)
+              print(f"version={version}", file=output)
+          PYTHON
+
+      - name: Publish verified GitHub Release
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.release.outputs.tag }}
+          name: ${{ steps.release.outputs.name }}
+          target_commitish: ${{ github.sha }}
+          fail_on_unmatched_files: true
+          body: |
+            Julia ${{ steps.release.outputs.version }} multi-backend WebAssembly bundle.
+
+            Node.js and Chromium verification passed.
+            [Build and verification logs](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
+          files: |
+            julia-wasm-assets.tar.gz
+            SHA256SUMS
+            dist-wasm/runtime-assets.json
+            dist-wasm/package/julia-lock.json
+            dist-wasm/package/catalog.json
+
+  deploy:
+    if: github.event.repository.private == false && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-24.04
+    needs: build-and-verify
+    steps:
+      - name: Deploy verified site to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

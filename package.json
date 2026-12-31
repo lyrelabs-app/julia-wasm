@@ -1,0 +1,50 @@
+{
+  "name": "julia-wasm",
+  "version": "0.2.0",
+  "description": "Run genuine Julia in the browser using WebAssembly (WasmGC compact, Whisk full C runtime, legacy Keno/julia-wasm, selectable trim sizes & optional variable package server)",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.js",
+    "./pkg-client": "./src/pkg-client.js"
+  },
+  "bin": {
+    "julia-wasm": "./scripts/download-assets.mjs"
+  },
+  "scripts": {
+    "download-assets": "node scripts/download-assets.mjs",
+    "build": "bash scripts/build.sh",
+    "build:compact": "node scripts/build-profile.mjs scripts/build.sh BUILD_PROFILES wasmgc:1.13.6:safe:Oz",
+    "build:whisk": "node scripts/build-profile.mjs scripts/build.sh BUILD_PROFILES whisk:1.13.4:full-compiler:O2",
+    "build:legacy": "node scripts/build-profile.mjs scripts/build.sh BUILD_PROFILES legacy-keno:1.3.0-wasm:no:O2",
+    "build:docker": "node scripts/build-docker.mjs",
+    "build:pages-example": "bash scripts/stage-pages.sh dist-wasm dist-pages",
+    "pages-example": "node scripts/python.mjs scripts/serve.py --dir dist-pages --port 8185",
+    "serve": "node scripts/python.mjs scripts/serve.py --dir dist-pages --port 8185",
+    "serve:pkg-mock": "node scripts/python.mjs server/pkg_server_mock.py --port 8787 --catalog dist-wasm/package/catalog.json",
+    "serve:pkg-julia": "julia --project=server server/pkg_server.jl",
+    "test": "node scripts/python.mjs -m unittest discover -s tests -p \"test_*.py\" -v",
+    "test:julia": "julia --project=. tests/test_julia_examples.jl",
+    "test:node": "node --experimental-wasm-exnref scripts/verify-node.mjs dist-wasm",
+    "test:browser": "node tests/browser-smoke.mjs dist-pages test-artifacts"
+  },
+  "keywords": [
+    "julia",
+    "julia-wasm",
+    "whisk",
+    "wasmgc",
+    "wasmcodegen",
+    "wasmtarget",
+    "wasm64",
+    "jspi",
+    "wasm",
+    "webassembly",
+    "browser"
+  ],
+  "devDependencies": {
+    "playwright": "^1.52.0"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

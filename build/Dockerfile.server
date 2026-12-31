@@ -1,0 +1,31 @@
+# build/Dockerfile.server
+# Optional multi-ABI variable package compile & cache server for julia-wasm.
+FROM debian:bookworm-slim
+
+ARG JULIA_CHANNELS="1.13.6 1.13.4 1.12.7"
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    bash ca-certificates curl git \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV PATH="/root/.juliaup/bin:${PATH}"
+RUN curl -fsSL https://install.julialang.org | sh -s -- --yes --default-channel 1.13.6 \
+    && for ch in ${JULIA_CHANNELS}; do juliaup add "$ch"; done
+
+WORKDIR /app
+COPY server/ /app/server/
+COPY Project.toml /app/Project.toml
+
+RUN julia --project=/app/server -e 'using Pkg; Pkg.instantiate(); Pkg.precompile()'
+
+ENV PKG_SERVER_HOST=0.0.0.0 \
+    PKG_SERVER_PORT=8787 \
+    PKG_CACHE_DIR=/data/pkg-cache \
+    PKG_ALLOWLIST="" \
+    PKG_AUTH_TOKEN="" \
+    PKG_CORS_ORIGIN="*"
+
+VOLUME ["/data/pkg-cache"]
+EXPOSE 8787
+
+CMD ["julia", "--project=/app/server", "/app/server/pkg_server.jl"]

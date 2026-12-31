@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Run genuine Julia in the browser using WebAssembly (WasmGC compact, Whisk full C runtime, legacy Keno/julia-wasm, selectable trim sizes & variable package server)">
+    <title>julia-wasm — Julia in WebAssembly</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%236d28d9'/%3E%3Ccircle cx='16' cy='10' r='4.2' fill='%23389826'/%3E%3Ccircle cx='10.5' cy='21' r='4.2' fill='%23cb3c33'/%3E%3Ccircle cx='21.5' cy='21' r='4.2' fill='%23c084fc'/%3E%3C/svg%3E">
+    <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+    <header>
+        <h1>julia-wasm</h1>
+        <p>Run genuine Julia (linear algebra, <code>ode45</code>/RK45, FFT spectral analysis, multi-file PID control, forward autodiff, and interactive plots) in the browser via WebAssembly — with selectable backends, versions, trim sizes, and an optional variable package server.</p>
+        <div class="links">
+            <a href="./wasm/runtime-assets.json" target="_blank" rel="noopener noreferrer">SHA-256 Manifest</a>
+            <a href="./wasm/catalog.json" target="_blank" rel="noopener noreferrer">Backend Catalog</a>
+            <a href="./wasm/julia-lock.json" target="_blank" rel="noopener noreferrer">Julia Lockfile</a>
+            <a href="#repl" id="nav-repl-link">Live Julia REPL</a>
+        </div>
+    </header>
+
+    <main>
+        <section class="card">
+            <div class="toolbar">
+                <div class="tabs" role="tablist" aria-label="Julia Examples">
+                    <button class="tab active" type="button" data-example="01_linear_algebra">1. Linear Algebra &amp; Sparse</button>
+                    <button class="tab" type="button" data-example="02_ode45_mass_spring">2. ODE45 + Plot</button>
+                    <button class="tab" type="button" data-example="03_fft_spectrum">3. FFT Spectrum</button>
+                    <button class="tab" type="button" data-example="04_closed_loop_pid">4. Multi-file PID + RK4</button>
+                    <button class="tab" type="button" data-example="05_autodiff_optim">5. Forward Autodiff</button>
+                    <button class="tab" type="button" data-example="repl">Live Julia REPL</button>
+                </div>
+                <button id="run-btn" class="run-btn" type="button">Run Cell (Shift+Enter) ▶</button>
+            </div>
+
+            <div class="runtime-strip">
+                <label>Backend
+                    <select id="sel-backend"></select>
+                </label>
+                <label>Julia Version
+                    <select id="sel-version"></select>
+                </label>
+                <label>Trim Size
+                    <select id="sel-trim"></select>
+                </label>
+                <label>Variable Package Server (optional)
+                    <input id="pkg-server-url" type="url" placeholder="Static offline mode (or http://127.0.0.1:8787)" />
+                </label>
+                <label>Pkg.add Side Module
+                    <div class="pkg-inline">
+                        <input id="pkg-name-input" type="text" placeholder="e.g. StaticArrays" />
+                        <button id="pkg-add-btn" type="button">Add</button>
+                    </div>
+                </label>
+            </div>
+
+            <div id="meta-bar" class="meta-bar">
+                <span id="meta-status">Loading bundled Julia WASM manifest...</span>
+                <span id="meta-size"></span>
+            </div>
+            <div id="pkg-status" class="pkg-status">Static offline mode active · Ready to execute</div>
+        </section>
+
+        <section class="workspace-wrap">
+            <div class="card panel">
+                <div class="panel-head">
+                    <h3 id="source-title">content/01_linear_algebra.jl</h3>
+                    <span id="profile-badge" class="badge">Initializing...</span>
+                </div>
+                <textarea id="code-editor" class="code-box" spellcheck="false"></textarea>
+            </div>
+            <div class="card panel">
+                <div class="panel-head">
+                    <h3>Web Worker Output &amp; Plots</h3>
+                    <span id="exec-status" class="muted">Idle</span>
+                </div>
+                <pre id="output-area" class="output-box">Click "Run Cell" or press Shift+Enter to execute in the Julia WebAssembly Worker.</pre>
+                <div id="plot-container" class="plot-box" hidden></div>
+            </div>
+        </section>
+
+        <section class="card grid-info">
+            <div>
+                <h3>Multi-Backend &amp; Selectable Trim</h3>
+                <p>Switch seamlessly between compact <strong>WasmGC</strong> (<code>WasmCodegen.jl</code> / <code>WasmTarget.jl</code> on Julia <strong>1.13.6</strong>), full <strong>Whisk.jl</strong> C runtime (<code>wasm64</code>+JSPI, <code>trim=safe</code> to <code>full-compiler</code>), and legacy <strong>Keno/julia-wasm</strong>.</p>
+            </div>
+            <div>
+                <h3>TeXlyre-Aligned Runner API</h3>
+                <p>Import <code>JuliaRunner</code>, <code>WasmGCJulia</code>, <code>WhiskJulia</code>, and <code>LegacyJulia</code> from <code>src/</code> with optional <code>remoteEndpoint</code> variable package server support.</p>
+            </div>
+            <div>
+                <h3>SHA-256 Verified Releases</h3>
+                <p>Parallel GitHub Actions matrix builds publish <code>julia-wasm-assets.tar.gz</code>, <code>runtime-assets.json</code>, <code>catalog.json</code>, <code>julia-lock.json</code>, and <code>SHA256SUMS</code>.</p>
+            </div>
+        </section>
+    </main>
+
+    <footer>
+        <p>Julia (MIT License) · Multi-backend WebAssembly via WasmCodegen.jl, Whisk.jl &amp; legacy Keno/julia-wasm</p>
+    </footer>
+
+    <script type="module" src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+name = "JuliaWasm"
+uuid = "d4e2a910-5c1b-4e8a-9f31-82b1c0e7a410"
+authors = ["julia-wasm contributors"]
+version = "0.1.0"
+
+[deps]
+Dates = "ade2ca70-3891-5945-98fb-dc099432e06a"
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+Printf = "de0858da-6303-5e67-8744-51eddeeeb8d7"
+Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
+SHA = "ea8e919c-243c-51af-8825-aaa63cd721ce"
+SparseArrays = "2f01184e-e22b-5df5-ae63-d93ebab69eaf"
+Statistics = "10745b16-79ce-11e8-11f9-75b37846410e"
+
+[compat]
+julia = "1.12, 1.13, 1.14"

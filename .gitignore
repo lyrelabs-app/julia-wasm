@@ -1,0 +1,13 @@
+node_modules/
+build-work/
+dist-pages/
+dist-wasm/
+pkg-cache/
+test-artifacts/
+*.tar.gz
+SHA256SUMS
+*.log
+.DS_Store
+__pycache__/
+Manifest.toml
+.julia/
