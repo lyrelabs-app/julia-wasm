@@ -1,11 +1,10 @@
 #!/usr/bin/env node
 // scripts/download-assets.mjs
-// TeXlyre-style asset downloader:
-//   npx julia-wasm download-assets [destination]
+// npm run download-assets -- [destination]
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
 const REPO = process.env.JULIA_WASM_RELEASE_REPO || 'lyrelabs-app/julia-wasm';
@@ -22,6 +21,16 @@ const baseUrl =
 
 async function downloadFile(url, outPath) {
     const resp = await fetch(url, { redirect: 'follow' });
+    if (resp.status === 404 && /^[\w.-]+\/[\w.-]+$/.test(REPO)) {
+        // Private releases require authenticated API access. Let gh handle credentials.
+        const tags = RELEASE_TAG === 'latest' ? [] : [RELEASE_TAG];
+        const result = spawnSync('gh', [
+            'release', 'download', '--repo', REPO, '--pattern', basename(outPath),
+            '--output', outPath, '--clobber', '--', ...tags,
+        ], { stdio: 'inherit' });
+        if (result.status === 0) return;
+        throw Error('Release unavailable. Check the tag and GitHub CLI access to ' + REPO);
+    }
     if (!resp.ok) throw new Error(`Failed to download ${url}: HTTP ${resp.status}`);
     await pipeline(resp.body, createWriteStream(outPath));
 }

@@ -10,15 +10,15 @@ Run Julia in the browser with a Web Worker. The default build packages three pro
 
 The compact examples have fixed entry points. To edit and run arbitrary Julia source, select **REPL**. Switching profiles starts a new worker and clears the session.
 
-## Download Assets
+## Download a release
 
-```bash
-# Download to default location (./public/core/julia)
-npx julia-wasm download-assets
+From this checkout, run the following command to download the latest archive and verify its SHA-256 checksum. For a private release, sign in with the GitHub CLI first.
 
-# Or specify custom destination
-npx julia-wasm download-assets ./static/wasm
+```sh
+npm run download-assets -- ./public/core
 ```
+
+The files are in `public/core/julia`. Set `JULIA_WASM_RELEASE_TAG` to select a specific release.
 
 ## Usage (Runner API)
 
