@@ -10,9 +10,11 @@ Run Julia in the browser with a Web Worker. The default build packages three pro
 
 The compact examples have fixed entry points. To edit and run arbitrary Julia source, select **REPL**. Switching profiles starts a new worker and clears the session.
 
+[Open the examples](https://lyrelabs-app.github.io/julia-wasm/) · [Browse releases](https://github.com/lyrelabs-app/julia-wasm/releases)
+
 ## Download a release
 
-From this checkout, run the following command to download the latest archive and verify its SHA-256 checksum. For a private release, sign in with the GitHub CLI first.
+From this checkout, run the following command to download the latest archive and verify its SHA-256 checksum.
 
 ```sh
 npm run download-assets -- ./public/core
@@ -67,4 +69,4 @@ make test-browser
 
 ## License
 
-MIT License — see `LICENSE` and `NOTICE` for attribution and dependency provenance.
+The project uses the MIT licence. See `LICENSE` and `NOTICE` for copyright notices and dependency licences.
